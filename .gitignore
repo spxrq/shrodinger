@@ -54,7 +54,7 @@ htmlcov/
 # mypy
 .mypy_cache/
 
-# Data files (generated or downloaded)
+# Regenerate with: python generate_data.py
 data/*.csv
 
 # Results and outputs

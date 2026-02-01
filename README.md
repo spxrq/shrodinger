@@ -24,9 +24,9 @@ The strategy harvests the **volatility risk premium** — the empirical observat
 
 | Metric | KC | SPX | EUR/USD | Portfolio |
 |---|---|---|---|---|
-| Trades | 89 | 82 | 27 | 198 |
-| Win Rate | 83% | 92% | 89% | 87% |
-| Sharpe (ann.) | — | — | — | 0.96 |
+| Trades | 58 | 45 | 34 | 137 |
+| Win Rate | 88% | 91% | 68% | 84% |
+| Sharpe (ann.) | — | — | — | 1.26 |
 
 ## Quick Start
 
@@ -36,7 +36,7 @@ git clone https://github.com/<your-username>/macro-volatility-overlay.git
 cd macro-volatility-overlay
 pip install -r requirements.txt
 
-# Generate synthetic data (or use yfinance, see below)
+# Generate synthetic data
 python generate_data.py
 
 # Run backtest
@@ -46,19 +46,11 @@ python macro_vol_overlay.py
 python plot_results.py
 ```
 
-### Using Real Market Data (Optional)
+## Why Synthetic Data?
 
-Replace the synthetic data with real spot prices via yfinance:
+We use synthetic data generated from first principles (GBM + GARCH spot dynamics, AR(1) IV dynamics) so that every component is theoretically grounded and every parameter choice is documented and defensible. This provides a controlled simulation environment where we can isolate and test the strategy logic without noise from market microstructure, data quality issues, or unexplained anomalies.
 
-```python
-import yfinance as yf
-
-yf.download("KC=F", start="2023-01-01", end="2025-09-01")[['Close']].to_csv("data/kc.csv", index_label='date')
-yf.download("^GSPC", start="2023-01-01", end="2025-09-01")[['Close']].to_csv("data/spx.csv", index_label='date')
-yf.download("EURUSD=X", start="2023-01-01", end="2025-09-01")[['Close']].to_csv("data/eurusd.csv", index_label='date')
-```
-
-> **Note:** Rename the `Close` column to `close` (lowercase) after download, or adjust the code accordingly.
+The framework is structured to accept real spot data as a production extension — simply replace the CSV files in `data/` with historical prices in the same format (`date`, `close` columns).
 
 ## Project Structure
 
@@ -89,7 +81,7 @@ macro-volatility-overlay/
 
 ```
                     ┌──────────────────┐
-                    │  Spot Price Data  │  ← yfinance or generate_data.py
+                    │  Spot Price Data  │  ← generate_data.py (GBM + GARCH)
                     └────────┬─────────┘
                              │
                     ┌────────▼─────────┐

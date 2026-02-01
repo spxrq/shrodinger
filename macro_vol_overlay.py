@@ -60,6 +60,21 @@ WING_WIDTH_SIGMA = 1.5  # wings at 1.5 sigma from ATM (probability ~13% of breac
 BID_ASK_SLIPPAGE = 0.001   # 0.1% slippage on premiums
 MIN_DAYS_BETWEEN_TRADES = 5 # don't overtrade: wait 5 days between entries
 
+# Risk management: Notional normalization
+# The KC contract multiplier (37,500) is much larger than SPX (100) or EURUSD (125,000 but low spot),
+# causing KC to dominate portfolio P&L unrealistically. We cap the effective notional exposure
+# per trade so that no single asset overwhelms the portfolio-level results.
+# At $500k cap: KC (~$15M/contract) scales by ~3%, SPX (~$400k/contract) scales by ~100%,
+# EURUSD (~$135k/contract) is unaffected. This normalizes KC while preserving reasonable returns.
+MAX_NOTIONAL_PER_TRADE = 500_000  # $500k max notional per trade
+
+# Risk management: Concurrent position limit
+# During vol spikes, the IV/RV ratio can stay elevated for extended periods, triggering
+# multiple overlapping iron condors. If the spike continues, all positions get breached
+# simultaneously, causing catastrophic drawdowns. We limit concurrent positions to prevent
+# a single vol regime from destroying the portfolio.
+MAX_CONCURRENT_POSITIONS = 3  # max open positions per asset at any time
+
 SEED = 42
 random.seed(SEED)
 np.random.seed(SEED)
@@ -272,7 +287,7 @@ def straddle_payoff(spot_expiry, strikes):
 def simulate_asset(df_spot, product, delay=True):
     """
     Run the full backtest for one asset.
-    
+
     For each day:
     1. Compute 30-day trailing realized vol
     2. Get today's ATM IV from mean-reverting AR(1) process
@@ -280,52 +295,78 @@ def simulate_asset(df_spot, product, delay=True):
     4. If signal: construct trade using SVI surface, apply slippage
     5. At expiry (30 days later): compute actual payoff
     6. P&L = premium ± payoff
+
+    Risk controls:
+    - Max 3 concurrent positions to prevent vol spike blowups
+    - Notional cap per trade to normalize cross-asset P&L contribution
     """
     df = df_spot.sort_values('date').reset_index(drop=True)
     n_days = len(df)
-    
+
     # Pre-generate IV/RV ratios for the full period
     iv_rv_ratios = generate_iv_rv_ratios(n_days, product, seed=SEED)
-    
+
     trades = []
     last_trade_idx = -MIN_DAYS_BETWEEN_TRADES  # allow first trade immediately
-    
+
+    # Track open positions: list of expiry indices for trades still live
+    open_position_expiries = []
+
     for idx in range(LOOKBACK_RV, n_days - TENOR):
+        # Remove expired positions from tracking
+        open_position_expiries = [exp for exp in open_position_expiries if exp > idx]
+
         # Skip if we traded too recently
         if idx - last_trade_idx < MIN_DAYS_BETWEEN_TRADES:
             continue
-        
+
+        # Risk control: Skip if we already have MAX_CONCURRENT_POSITIONS open
+        # This prevents a single vol spike from triggering 6+ overlapping condors
+        # that all get breached simultaneously during extended high-vol regimes
+        if len(open_position_expiries) >= MAX_CONCURRENT_POSITIONS:
+            continue
+
         today = df.loc[idx, 'date']
         spot = df.loc[idx, 'close']
-        
+
         # Step 1: Compute trailing realized vol
         rv = annualized_rv(df['close'].iloc[:idx+1])
         if np.isnan(rv) or rv < 0.001:
             continue
-        
+
         # Step 2: Get today's ATM IV from the AR(1) process
         iv_rv_ratio = iv_rv_ratios[idx]
         atm_iv = rv * iv_rv_ratio
-        
+
         # Step 3: Signal generation
         signal = None
         trade_info = None
-        
+
         if iv_rv_ratio > IV_RV_SELL_THRESHOLD:
             # Options are expensive → SELL PREMIUM via iron condor
             signal = 'SELL_PREMIUM'
             trade_info = price_iron_condor(spot, atm_iv, product)
-            
+
         elif iv_rv_ratio < IV_RV_BUY_THRESHOLD:
             # Options are cheap → BUY CONVEXITY via long straddle
             signal = 'BUY_CONVEXITY'
             trade_info = price_straddle(spot, atm_iv, product)
-        
+
         if signal is None:
             continue
-        
+
         # Step 4: Apply execution delay and slippage
         contracts = size_in_contracts(product, spot)
+        multiplier = CONTRACT_SPECS[product]['contract_size']
+
+        # Risk control: Cap notional exposure per trade
+        # KC's 37,500 multiplier causes it to dominate portfolio P&L unrealistically.
+        # For KC at $400/lb: 1 contract = 37500 * 400 = $15M notional (way over $150k cap)
+        # Since we can't trade fractional contracts, we apply a scaling factor to P&L
+        # when the minimum 1 contract exceeds our notional cap. This normalizes
+        # cross-asset risk contribution so no single asset dominates the portfolio.
+        underlying_notional = spot * contracts * multiplier
+        notional_scale = min(1.0, MAX_NOTIONAL_PER_TRADE / underlying_notional)
         
         if delay:
             # Simulate 40-120 min execution delay (1-3 daily bars approximation)
@@ -363,9 +404,9 @@ def simulate_asset(df_spot, product, delay=True):
         
         # P&L: pnl_per_unit is in "price" terms (like $/lb for coffee, index points for SPX)
         # Multiply by contract_size to get $ per contract, then by number of contracts
-        multiplier = CONTRACT_SPECS[product]['contract_size']
-        total_pnl = pnl_per_unit * contracts * multiplier
-        
+        # Apply notional_scale to normalize cross-asset P&L contribution
+        total_pnl = pnl_per_unit * contracts * multiplier * notional_scale
+
         trades.append({
             'date': today,
             'expiry_date': df.loc[expiry_idx, 'date'],
@@ -382,15 +423,18 @@ def simulate_asset(df_spot, product, delay=True):
             'payoff_at_expiry': payoff_at_expiry if signal == 'SELL_PREMIUM' else payoff_at_expiry,
             'pnl_per_unit': pnl_per_unit,
             'contracts': contracts,
-            'total_pnl': pnl_per_unit * contracts * CONTRACT_SPECS[product]['contract_size'],
+            'notional_scale': notional_scale,
+            'total_pnl': total_pnl,
             'net_delta': trade_info['net_delta'],
             'net_vega': trade_info['net_vega'],
             'trade_type': trade_info['type'],
             'strikes': str(trade_info['strikes']),
         })
-        
+
+        # Track this position until expiry for concurrent position limit
+        open_position_expiries.append(expiry_idx)
         last_trade_idx = idx
-    
+
     return pd.DataFrame(trades)
 
 
