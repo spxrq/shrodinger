@@ -260,11 +260,13 @@ def generate_iv_rv_ratios(n_days, product, seed=42):
         n_days:  number of days to generate
         product: asset identifier (determines parameters)
         seed:    random seed for reproducibility
-    
+
     Returns:
         numpy array of IV/RV ratios, one per day
     """
-    rng = np.random.RandomState(seed + hash(product) % 10000)
+    # Use deterministic seed offsets per product (hash() is randomized in Python 3.3+)
+    SEED_OFFSETS = {'KC': 42, 'SPX': 84, 'EURUSD': 126}
+    rng = np.random.RandomState(seed + SEED_OFFSETS.get(product, 0))
     
     params = SVI_PARAMS[product]
     mu = params["mu_ratio"]

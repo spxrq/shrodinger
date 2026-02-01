@@ -24,9 +24,9 @@ The strategy harvests the **volatility risk premium** — the empirical observat
 
 | Metric | KC | SPX | EUR/USD | Portfolio |
 |---|---|---|---|---|
-| Trades | 58 | 45 | 34 | 137 |
-| Win Rate | 88% | 91% | 68% | 84% |
-| Sharpe (ann.) | — | — | — | 1.26 |
+| Trades | 56 | 39 | 29 | 124 |
+| Win Rate | 79% | 92% | 76% | 82% |
+| Sharpe (ann.) | — | — | — | 1.12 |
 
 ## Quick Start
 

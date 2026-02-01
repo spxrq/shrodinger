@@ -47,9 +47,9 @@ This project implements a **macro volatility overlay strategy** that trades 30-d
 We exploit this by selling iron condors when options are expensive (IV >> RV) and buying straddles when options are cheap (IV << RV). The key technical contribution is using **SVI (Stochastic Volatility Inspired) volatility surfaces** to ensure our pricing is smooth, arbitrage-free, and produces stable Greeks — connecting directly to the model theory concepts of **o-minimality** and **tameness** from the workshop.
 
 **Key results over ~2.5 years of backtesting:**
-- 198 total trades across 3 assets
-- 87.4% win rate (characteristic of short-volatility strategies)
-- Annualized Sharpe ratio ≈ 0.96
+- 124 total trades across 3 assets
+- 82.3% win rate (characteristic of short-volatility strategies)
+- Annualized Sharpe ratio ≈ 1.12
 - Classic short-vol P&L profile: steady premium collection with occasional sharp drawdowns
 
 ---
@@ -558,10 +558,10 @@ $$\text{Total P\&L} = \text{P\&L per unit} \times \text{Contracts} \times \text{
 
 | Metric | KC | SPX | EUR/USD | Portfolio |
 |---|---|---|---|---|
-| Trades | 58 | 45 | 34 | 137 |
-| Sell / Buy | 58 / 0 | 45 / 0 | 34 / 0 | 137 / 0 |
-| Win Rate | 87.9% | 91.1% | 67.6% | 83.9% |
-| Sharpe (ann.) | — | — | — | 1.26 |
+| Trades | 56 | 39 | 29 | 124 |
+| Sell / Buy | 56 / 0 | 39 / 0 | 29 / 0 | 124 / 0 |
+| Win Rate | 78.6% | 92.3% | 75.9% | 82.3% |
+| Sharpe (ann.) | — | — | — | 1.12 |
 
 ### Risk Management Improvements
 
@@ -577,7 +577,7 @@ The cumulative P&L chart shows the **classic short-vol signature**: a steady upw
 
 **Why the drawdowns happen:** During vol spikes, multiple things go wrong simultaneously: (1) the condor wings get breached because spot moves violently, (2) the AR(1) IV/RV ratio is still elevated (so we keep entering new sell trades), and (3) the GARCH-modeled price data clusters big moves together. The concurrent position limit mitigates but does not eliminate this risk.
 
-**The 1.26 Sharpe ratio** is realistic for a short-vol strategy with proper risk controls. Institutional vol-selling funds typically target 0.8-1.5 Sharpe. Below 0.5 isn't worth the tail risk; above 2.0 suggests overfitting or unrealistic execution assumptions.
+**The 1.12 Sharpe ratio** is realistic for a short-vol strategy with proper risk controls. Institutional vol-selling funds typically target 0.8-1.5 Sharpe. Below 0.5 isn't worth the tail risk; above 2.0 suggests overfitting or unrealistic execution assumptions.
 
 ---
 
